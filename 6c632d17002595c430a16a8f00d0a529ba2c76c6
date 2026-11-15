@@ -1,0 +1,1 @@
+{"version":1,"generator":"deepseek-v4.1-flash","files":{"apps/desktop/package.json":{"aiChars":4,"humanChars":76,"percent":5,"surface":"cli"}},"summary":{"aiPercent":5,"aiChars":4,"humanChars":76,"totalFilesTouched":1,"surfaces":["cli"]},"surfaceBreakdown":{"cli":{"aiChars":4,"percent":5}},"excludedGenerated":["pnpm-lock.yaml"],"excludedGeneratedCount":1,"promptCount":0}
