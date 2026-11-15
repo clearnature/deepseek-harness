@@ -1,0 +1,1 @@
+{"version":1,"generator":"deepseek-v4.1-flash","files":{".node-version":{"aiChars":8,"humanChars":32,"percent":20,"surface":"cli"}},"summary":{"aiPercent":20,"aiChars":8,"humanChars":32,"totalFilesTouched":1,"surfaces":["cli"]},"surfaceBreakdown":{"cli":{"aiChars":8,"percent":20}},"excludedGenerated":[],"excludedGeneratedCount":0,"promptCount":4}
