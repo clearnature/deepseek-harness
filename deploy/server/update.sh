@@ -12,10 +12,20 @@ SERVICE_NAME=${SERVICE_NAME:-dsh-web}
 GATE_SERVICE_NAME=${GATE_SERVICE_NAME:-dsh-gate}
 SHARED_GROUP=${SHARED_GROUP:-dsh-shared}
 WEB_LOG_DIR=${WEB_LOG_DIR:-/var/log/dsh-web}
-NODE_BIN=${NODE_BIN:-/usr/bin/node}
+NODE_BIN=${NODE_BIN:-/usr/local/bin/node}
 UPSTREAM_PORT=${UPSTREAM_PORT:-3080}
 GATE_PORT=${GATE_PORT:-3081}
 BUILD_MEMORY_MB=${BUILD_MEMORY_MB:-3072}
+
+# dsh 用户出站只放行 127.0.0.1 代理与 DNS，git/pnpm 都必须经 squid（见 dsh-web.service 同名变量）。
+EGRESS_PORT=${EGRESS_PORT:-3128}
+PROXY_URL=${PROXY_URL:-http://127.0.0.1:$EGRESS_PORT}
+export HTTPS_PROXY=${HTTPS_PROXY:-$PROXY_URL}
+export HTTP_PROXY=${HTTP_PROXY:-$PROXY_URL}
+export https_proxy=${https_proxy:-$PROXY_URL}
+export http_proxy=${http_proxy:-$PROXY_URL}
+export NO_PROXY=${NO_PROXY:-localhost,127.0.0.1}
+export no_proxy=${no_proxy:-localhost,127.0.0.1}
 
 USER_HOME="/opt/${APP_USER}"
 PATH_TOOLCHAIN="$TOOLCHAIN_DIR/node/bin:$TOOLCHAIN_DIR/npm/bin:/usr/local/bin:/usr/bin:/bin"
