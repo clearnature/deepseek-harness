@@ -19,9 +19,13 @@ describe('desktop package target', () => {
     expect(resolveDesktopPackageTarget('win-x64', 'win32', 'x64')).toMatchObject({
       platform: 'win32', arch: 'x64', builderPlatform: '--win', builderArch: '--x64',
     })
-    expect(resolveDesktopPackageTarget('linux-x64', 'linux', 'x64')).toMatchObject({
-      platform: 'linux', arch: 'x64', builderPlatform: '--linux', builderArch: '--x64',
-    })
+  })
+
+  it('builds official Ubuntu AppImages by default', () => {
+    const invocation = parseDesktopPackageInvocation([], 'linux', 'x64')
+    expect(invocation.unsigned).toBe(false)
+    expect(desktopElectronBuilderArguments(invocation.target, false)).toContain('--linux')
+    expect(desktopElectronBuilderArguments(invocation.target, true)).toContain('--dir')
   })
 
   it('allows an Apple Silicon host to build the Intel target through Rosetta', () => {
@@ -29,8 +33,7 @@ describe('desktop package target', () => {
   })
 
   it('rejects unsupported targets and hosts before building', () => {
-    expect(() => resolveDesktopPackageTarget('linux-arm64', 'linux', 'arm64')).toThrow(/unsupported target/u)
-    expect(() => resolveDesktopPackageTarget('linux-x64', 'darwin', 'x64')).toThrow(/Linux build host/u)
+    expect(() => resolveDesktopPackageTarget('linux-x64', 'linux', 'arm64')).toThrow(/Linux x64/u)
     expect(() => resolveDesktopPackageTarget('win-x64', 'darwin', 'arm64')).toThrow(/Windows x64/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'darwin', 'x64')).toThrow(/Apple Silicon/u)
     expect(() => resolveDesktopPackageTarget('mac-arm64', 'linux', 'arm64')).toThrow(/macOS/u)
@@ -75,16 +78,6 @@ describe('desktop package target', () => {
       'never',
     ])
     expect(desktopElectronBuilderArguments(target, true)).toContain('--dir')
-    expect(desktopElectronBuilderArguments(resolveDesktopPackageTarget('linux-x64', 'linux', 'x64'), false)).toEqual([
-      'exec',
-      'electron-builder',
-      '--config',
-      'electron-builder.config.mjs',
-      '--linux',
-      '--x64',
-      '--publish',
-      'never',
-    ])
   })
 
   it('accepts unsigned supported targets and rejects preparation-only use', () => {

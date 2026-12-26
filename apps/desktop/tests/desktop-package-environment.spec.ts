@@ -6,7 +6,6 @@ import { loadDesktopPackageEnvironment, localUnsignedPackageEnvironment, validat
 import { resolveWindowsPackageSettings } from '../scripts/windows-package-settings.mjs'
 
 const WINDOWS = { platform: 'win32', arch: 'x64' } as const
-const LINUX = { platform: 'linux', arch: 'x64' } as const
 const MACOS = { platform: 'darwin', arch: 'arm64' } as const
 const POLICY = { DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
   DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }) }
@@ -24,6 +23,25 @@ async function withDirectory(action: (directory: string) => Promise<void>): Prom
 }
 
 describe('Desktop local packaging configuration', () => {
+  it('rejects unsupported packaging platforms', () => {
+    // @ts-expect-error JavaScript callers can supply unsupported platforms.
+    expect(() => loadDesktopPackageEnvironment('freebsd', {}, '.')).toThrow('Unsupported Desktop packaging platform: freebsd')
+  })
+
+  it.each(['test', 'production'])('loads the Linux %s preset without signing files', async (preset) => {
+    await withDirectory(async (directory) => {
+      await mkdir(join(directory, 'presets'))
+      const settings = preset === 'test' ? RELEASE : { DSH_DESKTOP_APP_ID: RELEASE.DSH_DESKTOP_APP_ID,
+        DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }
+      await writeFile(join(directory, 'presets', `${preset}.env`),
+        Object.entries({ ...settings, DSH_DESKTOP_AUTO_UPDATE_ENV: preset }).map(([key, value]) => `${key}=${value}`).join('\n'))
+      const selected = loadDesktopPackageEnvironment('linux', { DSH_PACKAGING_PRESET: preset,
+        DSH_PACKAGING_CONFIG_DIR: directory, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' }, directory)
+      validateDesktopPackageEnvironment(selected, { platform: 'linux', arch: 'x64' })
+      expect(selected.DSH_DESKTOP_UPDATE_CHANNEL).toBe('nightly')
+    })
+  })
+
   it('loads file-owned compression and defaults to fast Windows archive compression', async () => {
     expect(resolveWindowsPackageSettings({}).compressionLevel).toBe(3)
     await withDirectory(async (directory) => {
@@ -120,19 +138,6 @@ describe('Desktop local packaging configuration', () => {
     expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
     expect(parent.DSH_DESKTOP_UNSIGNED).toBe('0')
     expect(parent.DSH_DESKTOP_APP_ID).toBe('com.example.release')
-  })
-
-  it('needs no local release settings file for the unsigned linux target', async () => {
-    await withDirectory(async (directory) => {
-      const parent = {
-        PATH: '/bin', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: 'invalid-json',
-        DOWNLOAD_PROD_COS_SECRET_KEY: 'unused-secret',
-      }
-      expect(loadDesktopPackageEnvironment('linux', parent, directory)).toEqual({
-        PATH: '/bin', DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1',
-      })
-      expect(() => { validateDesktopPackageEnvironment({ ...RELEASE }, LINUX, {}) }).not.toThrow()
-    })
   })
 
   it('takes cache concurrency from the Windows file and defaults to four without ambient overrides', async () => {
