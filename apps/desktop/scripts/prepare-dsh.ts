@@ -32,9 +32,13 @@ import {
 import {
   signMacOSRuntime,
 } from './macos-runtime.ts'
-import { desktopTargetPlatform, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
-import { selectOfficeEngine, writeLinuxEnginePlaceholder } from '../../../scripts/libreoffice-packages.mjs'
+import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
+import { buildCuaAnimator } from './build-cua-animator.ts'
+import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
+import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
+import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const BUILD_PATHS = resolveDesktopTargetBuildPaths()
@@ -44,7 +48,7 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
 const RUNTIME_ROOT = BUILD_PATHS.runtime
 const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
 const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
-const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
+const NODE = preparedElectronExecutable(BUILD_PATHS.electron, desktopTargetPlatform(resolveDesktopBuildTarget()).platform)
 const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
 
 function manifestVersion(path: string, subject: string): string {
@@ -137,62 +141,30 @@ async function main(): Promise<void> {
       lockfile,
       readDesktopCorePackageSet(BUILD_ROOT, release.version),
     )
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:sharp-wasm-manifest', async () => {
-      // Linux desktop: native sharp decode segfaults under Electron (glib symbol leak,
-      // electron#46323 — verified deterministic). Register @img/sharp-wasm32 in the
-      // project manifest and resolve it through `install --lockfile-only` — the
-      // `pnpm add` path hangs after printing Done in this environment, while the plain
-      // install family exits reliably — so the frozen install below brings the WASM
-      // backend in alongside the native packages.
-      if (process.platform !== 'linux') return
-      const lockfile = readFileSync(join(BUILD_ROOT, 'pnpm-lock.yaml'), 'utf8')
-      const sharpVersion = /^  ['"]?sharp@([^:(\s'"]+)/mu.exec(lockfile)?.[1]
-      if (sharpVersion === undefined) throw new Error('desktop runtime: sharp version not found in staged lockfile')
-      const manifestPath = join(BUILD_ROOT, 'package.json')
-      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-      manifest.dependencies = { ...manifest.dependencies, '@img/sharp-wasm32': sharpVersion }
-      writeFileSync(manifestPath, `${JSON.stringify(manifest, undefined, 2)}\n`)
-      await runPnpm(['install', '--lockfile-only'])
-    })
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:install', () => runPnpm(['install', '--prod', '--frozen-lockfile', '--trust-lockfile']))
-    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:sharp-wasm', async () => {
-      // Remove the native backend after the frozen install: sharp only falls back to the
-      // WASM build when the native platform package fails to resolve, so both halves of
-      // the swap must land before materialize, which records what survives into the
-      // runtime descriptor below.
-      if (process.platform !== 'linux') return
-      const modules = join(BUILD_ROOT, 'node_modules')
-      rmSync(join(modules, '@img', 'sharp-linux-x64'), { recursive: true, force: true })
-      rmSync(join(modules, '@img', 'sharp-libvips-linux-x64'), { recursive: true, force: true })
-      if (existsSync(join(modules, '@img', 'sharp-linux-x64')) || existsSync(join(modules, '@img', 'sharp-libvips-linux-x64'))) {
-        throw new Error('desktop runtime: native sharp backend survived removal')
-      }
-      if (!existsSync(join(modules, '@img', 'sharp-wasm32'))) {
-        throw new Error('desktop runtime: @img/sharp-wasm32 missing after frozen install')
-      }
-    })
     const packageSet = readDesktopCorePackageSet(BUILD_ROOT, release.version)
     const targetName = resolveDesktopBuildTarget()
     const target = desktopTargetPlatform(targetName)
     const modules = join(BUILD_ROOT, 'node_modules')
     const officeManifest = JSON.parse(readFileSync(join(modules, '@deepseek-ai/libreoffice-kit/package.json'), 'utf8'))
     const officeEngine = selectOfficeEngine(officeManifest, target)
-    const placeholderEngine = officeEngine === 'wasm' && target.platform === 'linux'
-      ? `@deepseek-ai/libreoffice-kit-linux-${target.arch}-glibc`
-      : undefined
     mkdirSync(DSH_OUTPUT_ROOT, { recursive: true })
     await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:materialize-modules', async () => {
       cpSync(modules, join(DSH_OUTPUT_ROOT, 'node_modules'), {
         recursive: true, dereference: true,
         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
       })
+      if (targetName === 'linux-x64') {
+        await downloadRuntimeNpmPackage({
+          name: '@janhapke/sharp-electron', version: '0.35.4-electron.1',
+          url: 'https://registry.npmjs.org/@janhapke/sharp-electron/-/sharp-electron-0.35.4-electron.1.tgz',
+          integrity: 'sha512-a8G1T2Cs+SND8Be61gJspHNoUXXVQujbfnHr1+a6IxsPgDNSId58LjiL+HMPg0pCxyMY7aC8U/INRWRp7G7RXQ==',
+        }, join(DSH_OUTPUT_ROOT, 'node_modules', 'sharp'), BUILD_PATHS.downloads)
+      }
     })
     writeFileSync(join(DSH_OUTPUT_ROOT, 'package.json'), `${JSON.stringify({
       name: '@deepseek-ai/dsh-desktop-runtime', private: true, version: release.version, type: 'module',
-      dependencies: {
-        ...Object.fromEntries(packageSet.packages.map(entry => [entry.name, entry.version])),
-        ...placeholderEngine === undefined ? {} : { [placeholderEngine]: '0.1.1' },
-      },
+      dependencies: Object.fromEntries(packageSet.packages.map(entry => [entry.name, entry.version])),
     }, undefined, 2)}\n`)
     for (const file of DESKTOP_HOST_RUNTIME_FILES) {
       if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', DESKTOP_HOST_PACKAGE, file))) {
@@ -202,7 +174,15 @@ async function main(): Promise<void> {
     if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', '@deepseek-ai', `libreoffice-kit-${officeEngine}`, 'prebuilds.json'))) {
       throw new Error(`desktop runtime: missing required LibreOffice engine ${officeEngine}`)
     }
-    if (placeholderEngine !== undefined) writeLinuxEnginePlaceholder(DSH_OUTPUT_ROOT, target)
+    if (target.platform === 'win32') {
+      verifyWindowsCuaHelper(DSH_OUTPUT_ROOT, target.arch)
+      verifyAppCastHelper(DSH_OUTPUT_ROOT, target.arch,
+        manifestVersion(join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/libreoffice-kit/package.json'), 'LibreOffice Kit'))
+    }
+    if (target.platform === 'darwin' || target.platform === 'win32') {
+      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:cua-animator',
+        async () => { buildCuaAnimator(DSH_OUTPUT_ROOT, target) })
+    }
     if (process.platform === 'darwin' && process.env.DSH_DESKTOP_UNSIGNED !== '1') {
       const cacheDirectory = resolveMacOSSignatureCacheDirectory(process.env, BUILD_PATHS.root)
       await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'sign:dsh-native', () => signMacOSRuntime(DSH_OUTPUT_ROOT, resolveDesktopAppId(process.env), resolveMacOSSigningEnvironment(process.env), target.arch, cacheDirectory))

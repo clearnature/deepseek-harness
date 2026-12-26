@@ -28,7 +28,7 @@ deploy/server/
 - 出站：firewalld 按 `uid=dsh` 限制，只允许 lo（代理）+ DNS；squid 黑名单模式（公网放行、内网拦截）
 - 入口不变：nginx `:443`（chat-demo）/`:8443`（DSH gate 登录）+ fail2ban + SSH
 - 运行环境统一：Node **24.22.3**（`/usr/local/bin/node`，root 所有，dsh-web/dsh-gate 共用）、
-  npm 11.19、pnpm **12.18.0**（全局）、tsc 全局 **7.1.0-beta**（仓库构建 API 用 6.0.3，TS7 编译走 `DSH_TSC_BIN`）；
+  npm 11.19、pnpm **12.18.0**（全局）、tsc 全局 **7.1.0-beta**（仓库构建 API 用 6.0.3；可选原生编译器 `typescript7` 7.1.2 / `tsrs` 7.1.0 由 `DSH_TYPESCRIPT_COMPILER` 选）；
   编译器 gcc/gfortran 14.4 / clang 22 / rust 1.97 / go 1.27 / cmake 3.31 / ninja
 - 容器方案（`deploy/server/container/`）保留为**可选/历史方案**，当前未启用；镜像已清理
 
@@ -105,19 +105,19 @@ sudo DOMAIN=example.com PUBLIC_PORT=8443 bash deploy/server/install.sh
 | P3 出站策略 | ✅ **黑名单模式（2026-11-26 起）** | 宿主 squid 默认放行公网（LLM 查资料用），只拦内网/本机/云 metadata + 坏域名；firewalld uid 限制只允许走代理 |
 | 读围栏 | ⏳ 策略 | DSH fs 层读不设围栏（设计如此）；敏感数据应移出 agent 可达范围 |
 
-## TypeScript 7.1 构建（可选，性能优化）
+## TypeScript 7 构建（可选，性能优化）
 
-仓库默认 `typescript@6.0.3` 负责构建脚本的 API（读 tsconfig），实际编译可指向 TS 7.1：
+仓库默认 `typescript@6.0.3` 负责构建脚本的 API（读 tsconfig）；实际编译由三套可选编译器选择（`scripts/typescript-compiler.ts`，用 `DSH_TYPESCRIPT_COMPILER` 显式点名）：
 
 ```sh
-# TS7 装在 /opt/dsh/toolchain/tsc7（需含 @typescript/typescript-linux-x64 原生包）
-DSH_TSC_BIN=/opt/dsh/toolchain/tsc7/node_modules/typescript/bin/tsc \
+DSH_TYPESCRIPT_COMPILER=typescript7 \
   NODE_OPTIONS=--max-old-space-size=3072 pnpm run build:artifacts
+# 或更快的 Rust 版：DSH_TYPESCRIPT_COMPILER=tsrs
 ```
 
-- `scripts/compile-referenced-projects.ts` 已支持 `DSH_TSC_BIN`（默认回退仓库内 tsc）
-- 实测：TS 6.0.3 约 283s；TS 7.1 约 133s（峰值 RSS 1.52GB，2GB 宿主可完成 artifacts 构建）
-- 注意：TS 7.1 全量 `pnpm run typecheck` 目前有 3 个测试文件的 TS2883 需补注解；host aggregate check 在 2GB 机器会 OOM
+- `typescript7`（npm:typescript@7.1.2）与 `tsrs`（7.1.0）是仓库 devDependencies，`pnpm install` 自动安装；设 `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1` 时 CI 取 typescript7、本地取 tsrs
+- 实测（2026-11-26 2GB 宿主）：TS 6.0.3 约 283s；TS 7.1 约 133s（峰值 RSS 1.52GB，2GB 宿主可完成 artifacts 构建）
+- 2026-12-26 复测：`DSH_TYPESCRIPT_COMPILER=typescript7 pnpm run typecheck` 5/5 通过、`tsrs` 也 5/5
 
 ## 运维
 
