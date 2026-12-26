@@ -272,8 +272,11 @@ export function createElectronBuilderConfig(
       // Standard hicolor size set; a single PNG would install one non-standard size only.
       icon: fileURLToPath(new URL('../resources/icons-linux', import.meta.url)),
       syncDesktopName: true,
+      // The deb target requires an explicit maintainer: the manifest author has a name only.
+      maintainer: 'DeepSeek Harness <noreply@deepseek.com>',
       category: 'Development',
-      target: ['AppImage'],
+      // The local Linux install is a deb; AppImage stays available for upstream's publication route.
+      target: ['AppImage', 'deb'],
     },
     nsis: {
       uninstallDisplayName: '${productName}',
