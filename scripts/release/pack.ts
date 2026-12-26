@@ -85,7 +85,6 @@ async function packMembers(
   if (members.length === 0) return []
   // Each member packs in its own process: pnpm 12 runs the lifecycle scripts of one recursive pack in sequence, so
   // its `--workspace-concurrency` no longer overlaps them.
-  const validated = new Array<string>(members.length)
   let next = 0
   const work = async (): Promise<void> => {
     while (next < members.length) {
@@ -95,14 +94,13 @@ async function packMembers(
       /* v8 ignore next -- the loop condition bounds the index */
       if (member === undefined) continue
       await packMember(member, destination)
-      validated[index] = validatePackedMember(family, member, destination)
     }
   }
   const workers: Promise<void>[] = []
   for (let started = 0; started < Math.min(concurrency, members.length); started += 1) workers.push(work())
   await Promise.all(workers)
   requirePackedSet(family, members, destination)
-  return validated
+  return members.map(member => validatePackedMember(family, member, destination))
 }
 
 /**
